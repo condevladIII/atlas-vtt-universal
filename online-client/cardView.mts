@@ -58,9 +58,30 @@ export type CardRollBinder = (link: HTMLElement, index: number, roll: CardRoll) 
  * frame of its own, as the drawer's content rather than a panel inside it.
  */
 const GUARD = `
-:host { display: block !important; position: relative !important; contain: layout paint !important; overflow: hidden !important; }
-.atlas-statblock { border: 0 !important; border-radius: 0 !important; box-shadow: none !important; }
-.atlas-statblock-body { padding: 0 !important; background: transparent !important; }`;
+:host {
+  display: block !important;
+  position: relative !important;
+  contain: layout paint !important;
+  overflow: hidden !important;
+  min-width: 0 !important;
+}
+
+.atlas-statblock {
+  border: 0 !important;
+  border-radius: 6px !important;
+  box-shadow: none !important;
+  box-sizing: border-box !important;
+  max-width: 100% !important;
+}
+
+.atlas-statblock-body {
+  padding: 12px !important;
+  background: transparent !important;
+  box-sizing: border-box !important;
+  min-width: 0 !important;
+  max-width: 100% !important;
+  overflow-wrap: anywhere;
+}`;
 /**
  * Draws `card` in `host`'s shadow root, in the theme of the document it is in: within wrappers standing in for that
  * document's `<html>` and `<body>` (their classes, so `.theme-dark` rules follow the player's Obsidian), the
