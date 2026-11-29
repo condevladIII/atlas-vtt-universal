@@ -280,6 +280,22 @@ button:disabled { opacity: 0.5; cursor: default; }
   padding: max(var(--inset), env(safe-area-inset-top)) var(--inset) max(var(--inset), env(safe-area-inset-bottom)) max(var(--inset), env(safe-area-inset-left));
   background: var(--card); border-right: 1px solid var(--border);
 }
+/* Atlas Universal - Responsive character sheet panel */
+.sheet-panel {
+  width: min(520px, 100%);
+  box-sizing: border-box;
+  grid-template-columns: minmax(0, 1fr);
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+@media (min-width: 721px) {
+  .sheet-panel {
+    resize: horizontal;
+    min-width: 320px;
+    max-width: min(900px, 90vw);
+  }
+}
 .sheet-header, .dice-log-header { display: flex; align-items: center; gap: 12px; }
 .sheet-header h2, .dice-log-header h2 { flex: 1; color: var(--muted); font-size: 11px; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; }
 .dice-log-list { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--inset); }
