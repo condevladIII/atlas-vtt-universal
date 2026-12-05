@@ -412,7 +412,17 @@ export interface PlayerMeasurement {
   /** When a drag shows its distance; sent only when it is not `always`. */
   dragDistance?: PlayerDragDistance;
 }
+/** Atlas VTT Universal - Visual lighting encoding. */
+export type IlluminationEncoding = 'raw' | 'rle';
 
+/** Atlas VTT Universal - Visual lighting sent to players. */
+export interface PlayerIllumination {
+  readonly cols: number;
+  readonly rows: number;
+  readonly cellSize: number;
+  readonly intensity: string;
+  readonly encoding?: IlluminationEncoding;
+}
 export interface PlayerScene {
   /** Random per presentation: a new presentation or scene gets a new id. */
   sceneId: string;
@@ -420,6 +430,8 @@ export interface PlayerScene {
   grid: PlayerGrid | null;
   tokens: Record<string, PlayerToken>;
   fog: Record<string, PlayerFogOp>;
+  /** Atlas VTT Universal - Synchronized visual lighting. */
+  illumination?: PlayerIllumination | null;
   texts: Record<string, PlayerText>;
   drawings: Record<string, PlayerDrawing>;
   widgets: PlayerWidget[];
@@ -491,7 +503,7 @@ export type PlayerSceneBody = Omit<PlayerScene, 'fog' | 'drawings'>;
 export const SCENE_RECORD_KEYS = ['tokens', 'fog', 'texts', 'drawings', 'measures'] as const;
 export type SceneRecordKey = typeof SCENE_RECORD_KEYS[number];
 /** Fields replaced as a whole when they differ. */
-export const SCENE_FIELD_KEYS = ['map', 'grid', 'widgets', 'initiative', 'measurement', 'pins', 'handout'] as const;
+export const SCENE_FIELD_KEYS = ['map', 'grid', 'widgets', 'initiative', 'measurement', 'pins', 'handout', 'illumination'] as const;
 export type SceneFieldKey = typeof SCENE_FIELD_KEYS[number];
 
 export interface ScenePatchBody {

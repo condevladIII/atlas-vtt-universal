@@ -6,6 +6,9 @@ import { NO_TOKEN_OVERLAY, type PlayerLayer, type TokenOverlay } from '../../../
 import { pixelRatioFor, PlayerViewRenderer, VIEW_BACKGROUND } from '../../../src/app/online/view/PlayerViewRenderer';
 import { fakeFrames, RecordingSurface } from './recordingSurface';
 import { playerScene } from './sceneFixtures';
+import { drawIllumination } from '../../../src/app/online/view/layers/lightingLayer';
+import type { PlayerIllumination } from '../../../src/app/online/scene/sceneTypes';
+
 
 function setup(options: { hidden?: boolean; throwing?: SceneLayer } = {}) {
   let time = 0;
@@ -55,6 +58,314 @@ describe('PlayerViewRenderer', () => {
     expect(t.drawn).toEqual([...SCENE_LAYER_ORDER]);
     expect(t.surface.ops('begin')).toHaveLength(1);
     expect(t.frames.pending).toBe(0);
+  });
+  // Atlas VTT Universal - Visual lighting rendering.
+  it('draws and updates visual illumination on the player map', () => {
+    const t = setup();
+    t.show();
+
+    const raster = vi.spyOn(t.surface, 'raster');
+
+    const illumination = {
+      cols: 2,
+      rows: 2,
+      cellSize: 512,
+      intensity: btoa(String.fromCharCode(255, 128, 64, 0)),
+    };
+
+    const scene = playerScene({ illumination });
+
+    t.renderer.setScene(scene);
+    t.frames.run();
+
+    expect(raster).toHaveBeenCalledTimes(1);
+
+    expect(raster).toHaveBeenLastCalledWith(
+      {
+        width: 2,
+        height: 2,
+        data: Uint8ClampedArray.of(
+          0, 0, 0, 0,
+          0, 0, 0, 127,
+          0, 0, 0, 191,
+          0, 0, 0, 255,
+        ),
+      },
+      0, 0, 1024, 1024,
+    );
+
+    const updated = {
+      ...illumination,
+      intensity: btoa(String.fromCharCode(128, 64, 32, 0)),
+    };
+
+    t.renderer.setScene({
+      ...scene,
+      illumination: updated,
+    });
+
+    t.frames.run();
+
+    expect(raster).toHaveBeenCalledTimes(2);
+
+    expect(raster).toHaveBeenLastCalledWith(
+      {
+        width: 2,
+        height: 2,
+        data: Uint8ClampedArray.of(
+          0, 0, 0, 127,
+          0, 0, 0, 191,
+          0, 0, 0, 223,
+          0, 0, 0, 255,
+        ),
+      },
+      0, 0, 1024, 1024,
+    );
+
+    t.renderer.setScene({
+      ...scene,
+      illumination: null,
+    });
+
+    t.frames.run();
+
+    expect(raster).toHaveBeenCalledTimes(2);
+
+    raster.mockRestore();
+    t.renderer.dispose();
+  });
+
+  // Atlas VTT Universal - RLE rendering and raster cache.
+
+  it('draws compressed RLE illumination correctly', () => {
+    const t = setup();
+    t.show();
+
+    const raster = vi.spyOn(t.surface, 'raster');
+
+    const illumination: PlayerIllumination = {
+      cols: 8,
+      rows: 8,
+      cellSize: 128,
+      encoding: 'rle',
+      intensity: btoa(
+        String.fromCharCode(64, 143)
+      ),
+    };
+
+    t.renderer.setScene(playerScene({ illumination }));
+    t.frames.run();
+
+    expect(raster).toHaveBeenCalledTimes(1);
+
+    const image = raster.mock.calls[0]![0];
+
+    expect(image.width).toBe(8);
+    expect(image.height).toBe(8);
+    expect(image.data.length).toBe(256);
+
+    for (let i = 0; i < 64; i++) {
+      expect(image.data[i * 4]).toBe(0);
+      expect(image.data[i * 4 + 1]).toBe(0);
+      expect(image.data[i * 4 + 2]).toBe(0);
+      expect(image.data[i * 4 + 3]).toBe(112);
+    }
+
+    expect(raster.mock.calls[0]!.slice(1)).toEqual([
+      0, 0, 1024, 1024,
+    ]);
+
+    raster.mockRestore();
+    t.renderer.dispose();
+  });
+
+  it('reuses the same raster when illumination is unchanged', () => {
+    const surface = new RecordingSurface();
+    const raster = vi.spyOn(surface, 'raster');
+
+    const illumination: PlayerIllumination = {
+      cols: 8,
+      rows: 8,
+      cellSize: 128,
+      encoding: 'rle',
+      intensity: btoa(
+        String.fromCharCode(64, 143)
+      ),
+    };
+
+    drawIllumination(surface, illumination);
+    drawIllumination(surface, illumination);
+
+    // A new object with identical contents must reuse the cache.
+    drawIllumination(surface, { ...illumination });
+
+    expect(raster).toHaveBeenCalledTimes(3);
+
+    const first = raster.mock.calls[0]![0];
+    const second = raster.mock.calls[1]![0];
+    const third = raster.mock.calls[2]![0];
+
+    expect(second).toBe(first);
+    expect(third).toBe(first);
+    expect(second.data).toBe(first.data);
+    expect(third.data).toBe(first.data);
+
+    raster.mockRestore();
+  });
+
+  it('rebuilds the raster when illumination changes', () => {
+    const surface = new RecordingSurface();
+    const raster = vi.spyOn(surface, 'raster');
+
+    const illumination: PlayerIllumination = {
+      cols: 8,
+      rows: 8,
+      cellSize: 128,
+      encoding: 'rle',
+      intensity: btoa(
+        String.fromCharCode(64, 255)
+      ),
+    };
+
+    drawIllumination(surface, illumination);
+
+    const updated: PlayerIllumination = {
+      ...illumination,
+      intensity: btoa(
+        String.fromCharCode(64, 143)
+      ),
+    };
+
+    drawIllumination(surface, updated);
+    drawIllumination(surface, updated);
+
+    expect(raster).toHaveBeenCalledTimes(3);
+
+    const first = raster.mock.calls[0]![0];
+    const second = raster.mock.calls[1]![0];
+    const third = raster.mock.calls[2]![0];
+
+    expect(second).not.toBe(first);
+    expect(second.data).not.toBe(first.data);
+
+    expect(first.data[3]).toBe(0);
+    expect(second.data[3]).toBe(112);
+
+    expect(third).toBe(second);
+
+    raster.mockRestore();
+  });
+
+  it('clears the raster cache when illumination is disabled', () => {
+    const surface = new RecordingSurface();
+    const raster = vi.spyOn(surface, 'raster');
+
+    const illumination: PlayerIllumination = {
+      cols: 8,
+      rows: 8,
+      cellSize: 128,
+      encoding: 'rle',
+      intensity: btoa(
+        String.fromCharCode(64, 143)
+      ),
+    };
+
+    drawIllumination(surface, illumination);
+
+    const first = raster.mock.calls[0]![0];
+
+    drawIllumination(surface, null);
+    drawIllumination(surface, undefined);
+
+    expect(raster).toHaveBeenCalledTimes(1);
+
+    drawIllumination(surface, illumination);
+
+    expect(raster).toHaveBeenCalledTimes(2);
+
+    const second = raster.mock.calls[1]![0];
+
+    expect(second).not.toBe(first);
+    expect(second.data).toEqual(first.data);
+
+    raster.mockRestore();
+  });
+
+  it('keeps illumination caches isolated between surfaces', () => {
+    const surfaceA = new RecordingSurface();
+    const surfaceB = new RecordingSurface();
+
+    const rasterA = vi.spyOn(surfaceA, 'raster');
+    const rasterB = vi.spyOn(surfaceB, 'raster');
+
+    const illumination: PlayerIllumination = {
+      cols: 8,
+      rows: 8,
+      cellSize: 128,
+      encoding: 'rle',
+      intensity: btoa(
+        String.fromCharCode(64, 143)
+      ),
+    };
+
+    drawIllumination(surfaceA, illumination);
+    drawIllumination(surfaceB, illumination);
+
+    const imageA = rasterA.mock.calls[0]![0];
+    const imageB = rasterB.mock.calls[0]![0];
+
+    expect(imageA).not.toBe(imageB);
+    expect(imageA.data).toEqual(imageB.data);
+
+    drawIllumination(surfaceA, null);
+    drawIllumination(surfaceB, illumination);
+
+    expect(rasterA).toHaveBeenCalledTimes(1);
+    expect(rasterB).toHaveBeenCalledTimes(2);
+
+    expect(rasterB.mock.calls[1]![0]).toBe(imageB);
+
+    rasterA.mockRestore();
+    rasterB.mockRestore();
+  });
+
+  it('rejects invalid RLE without drawing stale illumination', () => {
+    const surface = new RecordingSurface();
+    const raster = vi.spyOn(surface, 'raster');
+
+    const valid: PlayerIllumination = {
+      cols: 8,
+      rows: 8,
+      cellSize: 128,
+      encoding: 'rle',
+      intensity: btoa(
+        String.fromCharCode(64, 143)
+      ),
+    };
+
+    drawIllumination(surface, valid);
+
+    const first = raster.mock.calls[0]![0];
+
+    const invalid: PlayerIllumination = {
+      ...valid,
+      intensity: btoa(
+        String.fromCharCode(65, 143)
+      ),
+    };
+
+    // The invalid run exceeds the 64-cell raster.
+    drawIllumination(surface, invalid);
+
+    expect(raster).toHaveBeenCalledTimes(1);
+
+    // Valid illumination must be rebuilt after rejection.
+    drawIllumination(surface, valid);
+
+    expect(raster).toHaveBeenCalledTimes(2);
+    expect(raster.mock.calls[1]![0]).not.toBe(first);
+
+    raster.mockRestore();
   });
 
   it('hands the token overlay to the layers, and draws again when it changes', () => {

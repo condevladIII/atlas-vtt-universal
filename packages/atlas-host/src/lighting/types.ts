@@ -6,7 +6,17 @@ export type Disposer = () => void;
 
 /** How the player window shows a token: seen, outlined only (sensed), or not at all. */
 export type Perception = 'seen' | 'sensed' | 'unseen';
-
+/**
+ * Atlas VTT Universal - Visual lighting raster.
+ * Intensity ranges from 0 (dark) to 255 (fully lit).
+ * Visibility remains controlled by the original darkness raster.
+ */
+export interface VisualLightingRaster {
+  readonly cellSize: number;
+  readonly cols: number;
+  readonly rows: number;
+  readonly intensity: Uint8Array;
+}
 export type PlayerVisibility =
   /** Lighting hides nothing: dynamic lighting off, or the scene unlit. */
   | { readonly status: 'unlit' }
@@ -20,6 +30,8 @@ export type PlayerVisibility =
     readonly darkness: { readonly cellSize: number; readonly cols: number; readonly rows: number; readonly shown: Uint8Array };
     /** The window shows explored memory where no token sees. */
     readonly showsExplored: boolean;
+    /** Optional visual lighting extension for Atlas VTT Universal. */
+    readonly illumination?: VisualLightingRaster;
   };
 
 export interface PlayerVisibilityOptions {

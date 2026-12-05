@@ -16,6 +16,7 @@ import { LIQUID_KINDS, LIQUID_LIMITS } from './projectLiquids';
 import { isAssetId } from '../assets/assetIds';
 import { readExtra } from '../../../../packages/atlas-host/src/spellMeasure';
 import { isSpellAbout, isSpellRules } from '../tools/spells';
+import { decodeIllumination } from './illuminationCodec';
 
 type Fields = Record<string, unknown>;
 type Check = (value: unknown) => boolean;
@@ -320,6 +321,38 @@ function isPlayerHandout(value: unknown): boolean {
   return isFields(value) && (value.asset === null || isText(value.asset, SCENE_LIMITS.idLength)) && isText(value.title, SCENE_LIMITS.pinTitle);
 }
 
+/** Atlas VTT Universal - Validate RAW and RLE visual lighting. */
+function isPlayerIllumination(value: unknown): boolean {
+  if (!isFields(value)) return false;
+
+  const { cols, rows, cellSize, intensity, encoding } = value;
+
+  if (
+    typeof cols !== 'number' ||
+    typeof rows !== 'number' ||
+    typeof cellSize !== 'number' ||
+    typeof intensity !== 'string'
+  ) {
+    return false;
+  }
+
+  if (
+    encoding !== undefined &&
+    encoding !== 'raw' &&
+    encoding !== 'rle'
+  ) {
+    return false;
+  }
+
+  return decodeIllumination({
+    cols,
+    rows,
+    cellSize,
+    intensity,
+    ...(encoding !== undefined ? { encoding } : {}),
+  }) !== null;
+
+}
 const FIELD_CHECKS: Record<SceneFieldKey, Check> = {
   map: isPlayerMap,
   grid: nullable(isPlayerGrid),
@@ -328,6 +361,7 @@ const FIELD_CHECKS: Record<SceneFieldKey, Check> = {
   measurement: isPlayerMeasurement,
   pins: isPlayerPins,
   handout: nullable(isPlayerHandout),
+  illumination: nullable(isPlayerIllumination),
 };
 /** A measure's `tabletop` field: one `readExtra` reads, of a bounded size, its rules and words well formed. */
 function isMeasureExtra(value: unknown): boolean {
@@ -362,7 +396,14 @@ const RECORD_CHECKS: Record<SceneRecordKey, Check> = {
 export function isPlayerSceneBody(value: unknown): boolean {
   return isFields(value) && isSceneId(value.sceneId)
     // An older GM sends no measurement; the mirror fills it in.
-    && SCENE_FIELD_KEYS.every((key) => (Object.hasOwn(value, key) ? FIELD_CHECKS[key](value[key]) : key === 'measurement' || key === 'pins' || key === 'handout'))
+      && SCENE_FIELD_KEYS.every((key) => (
+      Object.hasOwn(value, key)
+        ? FIELD_CHECKS[key](value[key])
+        : key === 'measurement'
+          || key === 'pins'
+          || key === 'handout'
+          || key === 'illumination'
+    ))
     && isRecordOf(value.tokens, isPlayerToken) && isRecordOf(value.texts, isPlayerText)
     // Absent from a body made before measures were sent: the mirror then has none.
     && optional((measures: unknown) => isRecordOf(measures, isPlayerMeasure))(value.measures);

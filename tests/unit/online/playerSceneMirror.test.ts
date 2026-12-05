@@ -59,7 +59,60 @@ describe('PlayerSceneMirror', () => {
     expect(mirror.scene?.tokens.t1?.x).toBe(400);
     expect(changes).toHaveLength(2);
   });
+  // Atlas VTT Universal - Visual lighting synchronization.
+  it('receives, updates and clears visual illumination', () => {
+    const { mirror, changes } = setup();
 
+    const illumination = {
+      cols: 2,
+      rows: 2,
+      cellSize: 512,
+      intensity: btoa(String.fromCharCode(255, 128, 64, 0)),
+    };
+
+    mirror.receive({
+      v: 1,
+      type: 'scene-snapshot',
+      seq: 1,
+      scene: {
+        ...sceneBody(scene),
+        illumination,
+      },
+      fogParts: 0,
+      drawingParts: 0,
+    });
+
+    expect(mirror.scene?.illumination).toEqual(illumination);
+
+    const updated = {
+      ...illumination,
+      intensity: btoa(String.fromCharCode(128, 64, 32, 0)),
+    };
+
+    mirror.receive({
+      v: 1,
+      type: 'scene-patch',
+      seq: 2,
+      set: { illumination: updated },
+      upsert: {},
+      remove: {},
+    });
+
+    expect(mirror.scene?.illumination).toEqual(updated);
+
+    mirror.receive({
+      v: 1,
+      type: 'scene-patch',
+      seq: 3,
+      set: { illumination: null },
+      upsert: {},
+      remove: {},
+    });
+
+    expect(mirror.scene?.illumination).toBeNull();
+    expect(changes).toHaveLength(3);
+  });
+  
   it('discards a patch before any snapshot and asks for one', () => {
     const { mirror, resyncs } = setup();
     mirror.receive({ v: 1, type: 'scene-patch', seq: 1, set: {}, upsert: {}, remove: { tokens: ['t1'] } });

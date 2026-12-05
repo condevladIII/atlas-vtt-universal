@@ -1,17 +1,48 @@
+
 import type { Disposer, LightingApi, PlayerVisibility, ViewId } from '@atlas-vtt/api-types';
 import type { FakeViews, Own } from './fakeViews';
 
 const PENDING: PlayerVisibility = Object.freeze({ status: 'pending' });
 
-/** A frozen copy of `visibility`, with its own `shown` (Atlas hands out a fresh copy on every call). */
+// Atlas VTT Universal - Optional visual illumination raster.
+interface VisualLightingRaster {
+  readonly cellSize: number;
+  readonly cols: number;
+  readonly rows: number;
+  readonly intensity: Uint8Array;
+}
+
+type ReadyVisibility = Extract<PlayerVisibility, { status: 'ready' }> & {
+  readonly illumination?: VisualLightingRaster;
+};
+
+/** A frozen copy of visibility, including its own darkness and illumination arrays. */
 function copyOf(visibility: PlayerVisibility): PlayerVisibility {
-  if (visibility.status !== 'ready') return Object.freeze({ status: visibility.status });
+  if (visibility.status !== 'ready') {
+    return Object.freeze({ status: visibility.status });
+  }
+
   const { cellSize, cols, rows, shown } = visibility.darkness;
+  const illumination = (visibility as ReadyVisibility).illumination;
+
   return Object.freeze({
     status: 'ready',
     tokens: Object.freeze({ ...visibility.tokens }),
-    darkness: Object.freeze({ cellSize, cols, rows, shown: Uint8Array.from(shown) }),
+    darkness: Object.freeze({
+      cellSize,
+      cols,
+      rows,
+      shown: Uint8Array.from(shown),
+    }),
     showsExplored: visibility.showsExplored,
+    ...(illumination ? {
+      illumination: Object.freeze({
+        cellSize: illumination.cellSize,
+        cols: illumination.cols,
+        rows: illumination.rows,
+        intensity: Uint8Array.from(illumination.intensity),
+      }),
+    } : {}),
   });
 }
 

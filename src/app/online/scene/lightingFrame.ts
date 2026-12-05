@@ -13,13 +13,21 @@ export interface DarknessGrid {
   map: MapSize;
   dark: Uint8Array;
 }
-
+/** Atlas VTT Universal - Visual lighting raster. */
+export interface VisualLightingRaster {
+  readonly cols: number;
+  readonly rows: number;
+  readonly cellSize: number;
+  readonly intensity: Uint8Array;
+}
 /** What a lit scene adds to the projection: which tokens players see, and the darkness over the map. */
 export interface LightingFrame {
   /** Whether players see the token, by the player window's own rule; a token they only sense is not seen. */
   seen(tokenId: string): boolean;
   /** The darkness players get drawn over the map (a fog lasso); never what texts and drawings are checked against. */
   darkness: Darkness;
+  /** Optional visual lighting for Atlas VTT Universal. */
+  readonly illumination?: VisualLightingRaster;
   /**
    * Whether the window shows every part of `bounds` inside the map: true only when each cell of the raster those
    * in-map bounds touch is marked shown (ruling L-POS). An item wholly outside the map, or on a map without size, is

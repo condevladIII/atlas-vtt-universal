@@ -144,6 +144,7 @@ export class PlayerSceneMirror {
       measures: body.measures ?? {},
       ...(body.pins ? { pins: body.pins } : {}),
       ...(body.handout !== undefined ? { handout: body.handout } : {}),
+      ...(body.illumination !== undefined ? { illumination: body.illumination } : {}),
       fog: keepFogIdentity(this.current?.fog, toRecord(pending.fog)), drawings: toRecord(pending.drawings),
     });
   }

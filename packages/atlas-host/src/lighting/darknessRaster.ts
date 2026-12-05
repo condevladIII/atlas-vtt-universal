@@ -40,6 +40,7 @@ export interface DarknessRaster {
   cellSize: number;
   map: MapSize;
   dark: Uint8Array;
+  intensity: Uint8Array;
 }
 
 /** What the raster is made of. */
@@ -65,11 +66,83 @@ export function darknessRaster(lighting: Lighting, map: MapSize, maxCellsPerSide
 function emptyRaster(map: MapSize, cellSize: number): DarknessRaster {
   const cols = Math.max(1, Math.ceil(map.width / cellSize));
   const rows = Math.max(1, Math.ceil(map.height / cellSize));
-  return { cols, rows, cellSize, map, dark: new Uint8Array(cols * rows).fill(1) };
+
+  return {
+    cols,
+    rows,
+    cellSize,
+    map,
+    dark: new Uint8Array(cols * rows).fill(1),
+    intensity: new Uint8Array(cols * rows),
+  };
 }
 
 function sampledRaster(lighting: Lighting, explored: ExploredImage | null, map: MapSize, cellSize: number): DarknessRaster {
   const grid = emptyRaster(map, cellSize);
+
+  const ambient = Math.min(1, Math.max(0, lighting.ambient.ambient));
+  grid.intensity.fill(Math.round(ambient * 255));
+  for (const zone of lighting.ambient.zones ?? []) {
+    const intensity = Math.round(
+      Math.min(1, Math.max(0, zone.ambient)) * 255
+    );
+
+    forCentresInside(grid, zone.polygon, (index) => {
+      grid.intensity[index] = intensity;
+    });
+  }
+  // Atlas VTT Universal - Visual light intensity.
+  for (const reach of lighting.reaches) {
+    if (reach.darkness) continue;
+
+    forCentresInside(grid, reach.polygon, (index, x, y) => {
+      const distance = Math.hypot(
+        x - reach.origin.x,
+        y - reach.origin.y
+      );
+
+      if (distance > reach.dim) return;
+
+      const strength = distance <= reach.bright
+        ? 1
+        : Math.max(0, 1 - (
+            (distance - reach.bright) /
+            Math.max(1, reach.dim - reach.bright)
+          ));
+
+      const intensity = Math.round(strength * 255);
+
+      grid.intensity[index] = Math.max(
+        grid.intensity[index]!,
+        intensity
+      );
+    });
+  }
+    // Atlas VTT Universal - Magical darkness.
+  for (const reach of lighting.reaches) {
+    if (!reach.darkness) continue;
+
+    forCentresInside(grid, reach.polygon, (index, x, y) => {
+      const distance = Math.hypot(
+        x - reach.origin.x,
+        y - reach.origin.y
+      );
+
+      if (distance > reach.dim) return;
+
+      const level = lightLevelAt(
+        { x, y },
+        lighting.ambient,
+        lighting.reaches
+      );
+
+      if (level === 'magical-dark') {
+        grid.intensity[index] = 0;
+      } else {
+        grid.intensity[index] = level === 'bright' ? 255 : 128;
+      }
+    });
+  }
   showMap(lighting, explored, grid);
   return grid;
 }
@@ -77,13 +150,37 @@ function sampledRaster(lighting: Lighting, explored: ExploredImage | null, map: 
 /** Cells `cellSize` square (a power of two times the samples' size): dark where any sample within is dark. */
 function coarsened(samples: DarknessRaster, cellSize: number): DarknessRaster {
   const grid = emptyRaster(samples.map, cellSize);
+
   grid.dark.fill(0);
+  grid.intensity.fill(255);
+
   const per = cellSize / samples.cellSize;
+
   for (let row = 0; row < samples.rows; row++) {
     for (let col = 0; col < samples.cols; col++) {
-      if (samples.dark[row * samples.cols + col]) grid.dark[Math.floor(row / per) * grid.cols + Math.floor(col / per)] = 1;
+      const sourceIndex = row * samples.cols + col;
+
+      const targetIndex =
+        Math.floor(row / per) * grid.cols +
+        Math.floor(col / per);
+
+      if (samples.dark[sourceIndex]) {
+        grid.dark[targetIndex] = 1;
+      }
+
+      grid.intensity[targetIndex] = Math.min(
+        grid.intensity[targetIndex]!,
+        samples.intensity[sourceIndex]!
+      );
     }
   }
+
+  for (let index = 0; index < grid.dark.length; index++) {
+    if (grid.dark[index]) {
+      grid.intensity[index] = 0;
+    }
+  }
+
   return grid;
 }
 

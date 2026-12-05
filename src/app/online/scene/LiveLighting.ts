@@ -12,7 +12,16 @@ import type { MapSize } from './sceneTypes';
 /** Far more cells than Atlas ever answers with (at most 1024 a side): a grid past it is not read, and the frame closes. */
 const MAX_CELLS = 1 << 22;
 
-type ReadyVisibility = Extract<PlayerVisibility, { status: 'ready' }>;
+interface VisualLightingRaster {
+  readonly cellSize: number;
+  readonly cols: number;
+  readonly rows: number;
+  readonly intensity: Uint8Array;
+}
+
+type ReadyVisibility = Extract<PlayerVisibility, { status: 'ready' }> & {
+  readonly illumination?: VisualLightingRaster;
+};
 
 interface Built {
   cols: number;
@@ -49,11 +58,58 @@ export class LiveLighting {
     }
     const { tokens } = visibility;
     // Tokens never wait: they follow the window's perception at every projection; a token only sensed is not seen.
-    return { seen: (tokenId) => Object.hasOwn(tokens, tokenId) && tokens[tokenId] === 'seen', darkness: raster.darkness, shows: raster.shows };
-  }
+    const illumination = this.illuminationOf(visibility);
 
+    return {
+      seen: (tokenId) =>
+        Object.hasOwn(tokens, tokenId) &&
+        tokens[tokenId] === 'seen',
+      darkness: raster.darkness,
+      shows: raster.shows,
+      ...(illumination ? { illumination } : {}),
+    };
+  }
+  private illuminationOf(
+    visibility: ReadyVisibility
+  ): VisualLightingRaster | undefined {
+    const { illumination, darkness } = visibility;
+
+    if (!illumination) return undefined;
+
+    const { cols, rows, cellSize, intensity } = illumination;
+
+    if (
+      !Number.isInteger(cols) ||
+      !Number.isInteger(rows) ||
+      cols <= 0 ||
+      rows <= 0 ||
+      !Number.isFinite(cellSize) ||
+      cellSize <= 0 ||
+      cols * rows > MAX_CELLS ||
+      !(intensity instanceof Uint8Array) ||
+      intensity.length !== cols * rows ||
+      cols !== darkness.cols ||
+      rows !== darkness.rows ||
+      cellSize !== darkness.cellSize
+    ) {
+      return undefined;
+    }
+
+    const masked = intensity.slice();
+
+    for (let i = 0; i < masked.length; i++) {
+      if (darkness.shown[i] !== 1) masked[i] = 0;
+    }
+
+    return {
+      cols,
+      rows,
+      cellSize,
+      intensity: masked,
+    };
+  }
   /** Atlas's answer; an answer that cannot be had is not known, and unknown is dark (ruling L4). */
-  private visibility(): PlayerVisibility {
+  private visibility(): PlayerVisibility | ReadyVisibility {
     try {
       return this.lighting.playerVisibility(this.viewId);
     } catch (error) {

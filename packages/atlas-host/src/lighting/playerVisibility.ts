@@ -307,13 +307,32 @@ export function playerVisibilityApi(deps: PlayerVisibilityDeps): LightingApi {
     const grid = raster(view.viewId, cellsPerSide(options?.maxCellsPerSide), { sight: only === null ? sight : sightOf(sight, only), ambient, reaches }, map, explored, only ?? '');
     reasons.delete(view.viewId);
     // A fresh buffer on every call: the raster is kept between calls, and no caller may change it for another.
-    const shown = new Uint8Array(grid.dark.length);
-    for (let i = 0; i < shown.length; i++) shown[i] = grid.dark[i] ? 0 : 1;
+        const shown = new Uint8Array(grid.dark.length);
+    const intensity = new Uint8Array(grid.intensity.length);
+
+    for (let i = 0; i < shown.length; i++) {
+      shown[i] = grid.dark[i] ? 0 : 1;
+      intensity[i] = shown[i] ? grid.intensity[i]! : 0;
+    }
+
     return Object.freeze({
       status: 'ready',
       tokens: Object.freeze(tokens),
-      darkness: Object.freeze({ cellSize: grid.cellSize, cols: grid.cols, rows: grid.rows, shown }),
+      darkness: Object.freeze({
+        cellSize: grid.cellSize,
+        cols: grid.cols,
+        rows: grid.rows,
+        shown,
+      }),
       showsExplored: explored !== null,
+
+      // Atlas VTT Universal - Visual lighting.
+      illumination: Object.freeze({
+        cellSize: grid.cellSize,
+        cols: grid.cols,
+        rows: grid.rows,
+        intensity,
+      }),
     });
   };
 

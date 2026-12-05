@@ -104,7 +104,55 @@ describe.each(HUB_PATHS)('live lighting of a presentation, $atlas', ({ tabs }) =
     live.restart();
     expect(live.frame(MAP)!.darkness).not.toBe(second);
   });
+  // Atlas VTT Universal - Visual lighting intensity.
+  it('updates visual illumination without changing darkness', () => {
+    const base = {
+      status: 'ready' as const,
+      tokens: {},
+      darkness: {
+        cellSize: 512,
+        cols: 2,
+        rows: 2,
+        shown: Uint8Array.of(1, 1, 0, 0),
+      },
+      showsExplored: false,
+    };
 
+    const answer = (level: number) => ({
+      ...base,
+      illumination: {
+        cellSize: 512,
+        cols: 2,
+        rows: 2,
+        intensity: Uint8Array.of(level, level, 255, 255),
+      },
+    });
+
+    const lighting = testLighting(answer(255));
+    const live = new LiveLighting(
+      lighting.api,
+      'v1',
+      () => undefined
+    );
+
+    const first = live.frame(MAP)!;
+
+    expect(first.illumination?.intensity).toEqual(
+      Uint8Array.of(255, 255, 0, 0)
+    );
+
+    lighting.current = answer(128);
+
+    const second = live.frame(MAP)!;
+
+    expect(second.illumination?.intensity).toEqual(
+      Uint8Array.of(128, 128, 0, 0)
+    );
+
+    expect(second.darkness).toBe(first.darkness);
+
+    live.dispose();
+  });
   it('shows explored memory as Atlas does, and hides at once what it forgot', () => {
     const lighting = testLighting(PENDING);
     const live = new LiveLighting(lighting.api, 'v1', () => undefined);
