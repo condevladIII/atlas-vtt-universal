@@ -180,7 +180,11 @@ export function projectForPlayers(state: ProjectionInput, context: ProjectionCon
     map: projectMap(curtained ? null : state.background, cellSize, context, curtained ? undefined : (objects as { liquids?: unknown } | undefined)?.liquids),
     grid: curtained ? null : projectGrid(state.grid, context.rules),
     tokens,
-    illumination: closed ? null : projectIllumination(lighting, context.coverage, context.mapSize),
+  ...(closed
+    ? { illumination: null }
+    : lighting
+      ? { illumination: projectIllumination(lighting, context.coverage, context.mapSize) }
+      : {}),
     // The darkness goes last, over the GM's fog: what the GM erased stays dark where the lighting hides it.
     fog: lighting ? { ...fog, ...lighting.darkness.fog } : fog,
     texts: closed ? {} : projectTexts(objects?.texts, visible),

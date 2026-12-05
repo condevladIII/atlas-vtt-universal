@@ -41,9 +41,17 @@ function diffRecord(before: AnyRecord, after: AnyRecord): { upsert: AnyRecord; r
 export function diffScenes(previous: PlayerScene, next: PlayerScene): ScenePatchBody | null {
   const patch: ScenePatchBody = { set: {}, upsert: {}, remove: {} };
   let changed = false;
-  for (const key of SCENE_FIELD_KEYS) {
-    if (sameValue(previous[key], next[key])) continue;
-    (patch.set as AnyRecord)[key] = next[key];
+    for (const key of SCENE_FIELD_KEYS) {
+    const before = key === 'illumination'
+      ? previous[key] ?? null
+      : previous[key];
+
+    const after = key === 'illumination'
+      ? next[key] ?? null
+      : next[key];
+
+    if (sameValue(before, after)) continue;
+    (patch.set as AnyRecord)[key] = after;
     changed = true;
   }
   for (const key of SCENE_RECORD_KEYS) {

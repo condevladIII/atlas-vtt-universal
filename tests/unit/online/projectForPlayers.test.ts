@@ -11,6 +11,7 @@ import { notePathOf, type ProjectionContext } from '../../../src/app/online/scen
 import { coverageOfFog, createDefaultInitiativeState, fakeAssetIds, projectForPlayers, snapshotOf } from './sceneFixtures';
 import { mapMatrix } from '../../../src/app/online/scene/mapPlacement';
 import { frameOf, ready, scene as litScene, UNLIT } from './lightingFixtures';
+import { diffScenes, applyPatch } from '../../../src/app/online/scene/sceneDiff';
 
 const ALL_ON: PlayerViewRules = { showGrid: true, showTokenNameplates: true, showWidgets: true, showInitiative: true };
 const ALL_OFF: PlayerViewRules = { showGrid: false, showTokenNameplates: false, showWidgets: false, showInitiative: false };
@@ -160,7 +161,19 @@ describe('projectForPlayers', () => {
       }),
     );
 
-    expect(disabled.illumination).toBeNull();
+    expect(disabled).not.toHaveProperty('illumination');
+
+  const patch = diffScenes(updated, disabled);
+
+  expect(patch).not.toBeNull();
+
+  if (!patch) throw new Error('Expected illumination removal patch');
+
+  expect(patch.set.illumination).toBeNull();
+
+  const cleared = applyPatch(updated, patch);
+
+  expect(cleared.illumination).toBeNull();
   });
   it('drops hidden tokens', () => {
     const scene = projectForPlayers(withTokens({ hero: hero(), ghost: hero({ id: 'ghost', isHidden: true }) }), context());
