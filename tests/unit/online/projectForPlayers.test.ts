@@ -2,6 +2,7 @@ import { pickPlayerViewRules, samePlayerViewRules } from '../../../src/app/onlin
 import { describe, expect, it } from 'vitest';
 import type { Character, FogOperation, GridState, ResourceDefinition, SceneSnapshot, Token } from '@atlas-vtt/api-types';
 import { decodeControl, encodeControl } from '../../../src/app/online/protocol';
+import { decodeIllumination } from '../../../src/app/online/scene/illuminationCodec';
 import { isDrawingRecords, isFogRecords, isPlayerSceneBody } from '../../../src/app/online/scene/sceneValidation';
 import { FogCoverage } from '../../../src/app/online/scene/FogCoverage';
 import { SCENE_RANGES } from '../../../src/app/online/scene/sceneLimits';
@@ -9,6 +10,7 @@ import type { PlayerViewRules } from '../../../src/app/online/scene/playerViewRu
 import { notePathOf, type ProjectionContext } from '../../../src/app/online/scene/projectForPlayers';
 import { coverageOfFog, createDefaultInitiativeState, fakeAssetIds, projectForPlayers, snapshotOf } from './sceneFixtures';
 import { mapMatrix } from '../../../src/app/online/scene/mapPlacement';
+import { frameOf, ready, scene as litScene, UNLIT } from './lightingFixtures';
 
 const ALL_ON: PlayerViewRules = { showGrid: true, showTokenNameplates: true, showWidgets: true, showInitiative: true };
 const ALL_OFF: PlayerViewRules = { showGrid: false, showTokenNameplates: false, showWidgets: false, showInitiative: false };
@@ -66,7 +68,100 @@ describe('projectForPlayers', () => {
     });
     expect(scene.tokens.hero?.image).not.toContain('hero');
   });
+  // Atlas VTT Universal - Visual lighting projection.
+  it('projects, updates and clears visual illumination for players', () => {
+    const state = litScene({ ambient: 1 });
 
+    const visibility = {
+      ...ready(
+        { hero: 'seen' },
+        () => true,
+        { width: 1000, height: 800 },
+        512,
+      ),
+      illumination: {
+        cols: 2,
+        rows: 2,
+        cellSize: 512,
+        intensity: Uint8Array.of(255, 128, 64, 0),
+      },
+    };
+
+    const lighting = frameOf(state, visibility);
+
+    expect(lighting?.illumination).toBeDefined();
+
+    const projected = projectForPlayers(
+      state,
+      context({ lighting }),
+    );
+
+    expect(projected.illumination).toEqual({
+      cols: 2,
+      rows: 2,
+      cellSize: 512,
+      intensity: btoa(String.fromCharCode(255, 128, 64, 0)),
+    });
+
+    const { fog: _fog, drawings: _drawings, ...body } = projected;
+
+    expect(isPlayerSceneBody(body)).toBe(true);
+
+    const message = decodeControl(encodeControl({
+      v: 1,
+      type: 'scene-snapshot',
+      seq: 1,
+      scene: body,
+      fogParts: 0,
+      drawingParts: 0,
+    }));
+
+    expect(message.kind).toBe('message');
+
+    const updatedVisibility = {
+      ...visibility,
+      illumination: {
+        ...visibility.illumination,
+        intensity: Uint8Array.of(128, 64, 32, 0),
+      },
+    };
+
+    const updatedState = litScene({ ambient: 0.5 });
+
+    const updated = projectForPlayers(
+      updatedState,
+      context({
+        lighting: frameOf(updatedState, updatedVisibility),
+      }),
+    );
+
+    expect(updated.illumination?.intensity).toBe(
+      btoa(String.fromCharCode(128, 64, 32, 0)),
+    );
+
+    const curtained = projectForPlayers(
+      state,
+      context({
+        lighting,
+        rules: { ...ALL_ON, curtain: true },
+      }),
+    );
+
+    expect(curtained.illumination).toBeNull();
+    expect(curtained.map.asset).toBeNull();
+    expect(curtained.tokens).toEqual({});
+
+    const disabledState = litScene({ enabled: false });
+
+    const disabled = projectForPlayers(
+      disabledState,
+      context({
+        lighting: frameOf(disabledState, UNLIT),
+      }),
+    );
+
+    expect(disabled.illumination).toBeNull();
+  });
   it('drops hidden tokens', () => {
     const scene = projectForPlayers(withTokens({ hero: hero(), ghost: hero({ id: 'ghost', isHidden: true }) }), context());
     expect(Object.keys(scene.tokens)).toEqual(['hero']);
@@ -534,5 +629,63 @@ describe('token height and speed, and the movement rules (Atlas 0.15)', () => {
     expect(pickPlayerViewRules({ ...ALL_ON, dragDistance: 'never' }).dragDistance).toBe('never');
     expect(pickPlayerViewRules({ ...ALL_ON, dragDistance: 'sometimes' as never })).not.toHaveProperty('dragDistance');
     expect(samePlayerViewRules(pickPlayerViewRules({ ...ALL_ON, dragDistance: 'never' }), pickPlayerViewRules(ALL_ON))).toBe(false);
+  });
+});
+
+// Atlas VTT Universal - Manual fog protection for visual illumination.
+describe('visual illumination under manual fog', () => {
+  function fixture(values = Uint8Array.of(255, 128, 64, 32)) {
+    const state = litScene({ ambient: 1 });
+    const visibility = {
+      ...ready({ hero: 'seen' }, () => true, { width: 1000, height: 800 }, 512),
+      illumination: { cols: 2, rows: 2, cellSize: 512, intensity: values },
+    };
+    const lighting = frameOf(state, visibility);
+    const project = (coverage = FogCoverage.EMPTY) => projectForPlayers(state, context({ lighting, coverage }));
+    return { lighting, project, values };
+  }
+
+  function intensities(scene: ReturnType<typeof projectForPlayers>): number[] {
+    expect(scene.illumination).toBeDefined();
+    const decoded = decodeIllumination(scene.illumination!);
+    expect(decoded).not.toBeNull();
+    return Array.from(decoded!);
+  }
+
+  it('preserves all illumination on a clear map', () => {
+    expect(intensities(fixture().project())).toEqual([255, 128, 64, 32]);
+  });
+
+  it('withholds fogged cells and preserves revealed cells', () => {
+    expect(intensities(fixture().project(fogOver(0, 0, 512, 512)))).toEqual([0, 128, 64, 32]);
+  });
+
+  it('withholds every intensity under complete fog', () => {
+    expect(intensities(fixture().project(fogOver(0, 0, 1000, 800)))).toEqual([0, 0, 0, 0]);
+  });
+
+  it('does not mutate the original GM illumination raster', () => {
+    const { lighting, project, values } = fixture();
+    expect(intensities(project(fogOver(0, 0, 512, 512)))).toEqual([0, 128, 64, 32]);
+    expect(Array.from(lighting!.illumination!.intensity)).toEqual([255, 128, 64, 32]);
+    expect(Array.from(values)).toEqual([255, 128, 64, 32]);
+  });
+
+  it('restores illumination when manual fog is removed', () => {
+    const { project } = fixture();
+    expect(intensities(project(fogOver(0, 0, 512, 512)))).toEqual([0, 128, 64, 32]);
+    expect(intensities(project(FogCoverage.EMPTY))).toEqual([255, 128, 64, 32]);
+  });
+
+  it('withholds a partially fogged illumination cell at the map edge', () => {
+    expect(intensities(fixture().project(fogOver(984, 784, 16, 16)))).toEqual([255, 128, 64, 0]);
+  });
+
+  it('does not expose intensity changes confined to fogged cells', () => {
+    const coverage = fogOver(0, 0, 512, 512);
+    const before = fixture().project(coverage);
+    const after = fixture(Uint8Array.of(17, 128, 64, 32)).project(coverage);
+    expect(intensities(before)).toEqual([0, 128, 64, 32]);
+    expect(after.illumination).toEqual(before.illumination);
   });
 });

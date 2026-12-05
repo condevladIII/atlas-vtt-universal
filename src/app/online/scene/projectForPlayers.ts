@@ -19,6 +19,7 @@ import { projectLiquids } from './projectLiquids';
 import { projectMeasures } from './projectMeasures';
 import { closedFrame, type LightingFrame } from './lightingFrame';
 import { DEFAULT_GRID_SIZE, tokenBounds } from './objectBounds';
+import { encodeAdaptiveIllumination } from './illuminationCodec';
 import type { PlayerViewRules } from './playerViewRules';
 import { projectInitiative, projectWidgets, withCombatantSides } from './projectPanels';
 import { projectDrawings, projectFog, projectRecord, projectTexts, type ProjectionMemo } from './projectRecords';
@@ -26,7 +27,7 @@ import { isDowned, projectBars, projectWheels } from './projectResources';
 import { COLLECTION_SHOWS, type TokenResourceShows } from './resourceVisibility';
 import {
   PLAYER_DIAGONAL_RULES, PLAYER_GRID_LINES, PLAYER_GRID_TYPES, PLAYER_HEX_NUMBERS, PLAYER_MEASUREMENT_MODES, PLAYER_UNIT_TYPES,
-  type MapSize, type PlayerCondition, type PlayerSnapGrid, type PlayerGrid, type PlayerMap, type PlayerMeasurement, type PlayerPin, type PlayerScene, type PlayerToken,
+  type MapSize, type PlayerCondition, type PlayerSnapGrid, type PlayerGrid, type PlayerMap, type PlayerMeasurement, type PlayerPin, type PlayerScene, type PlayerToken, type PlayerIllumination,
 } from './sceneTypes';
 import { SCENE_LIMITS, SCENE_RANGES } from './sceneLimits';
 import { WIDGET_ICON_PATHS } from '../../types/widgetIcons';
@@ -104,6 +105,9 @@ const DEFAULT_RING = '#ffffff';
 const NO_RESOURCES: readonly ResourceDefinition[] = [];
 const DEFAULT_GRID_OPACITY = 0.7;
 
+// Reserve space in the control message for the rest of the scene.
+const ILLUMINATION_BUDGET_BYTES = 64 * 1024;
+
 /**
  * What players may see of the scene, as `projectForPlayers` decides it for texts and drawings: the GM's fog and, on a
  * lit scene, the lighting's darkness. Null when the lighting cannot be read (a closed frame): players then see nothing
@@ -115,6 +119,40 @@ export function visibleShows(state: Pick<ProjectionInput, 'lighting'>, context: 
   const fogShows = context.coverage.within(context.mapSize);
   const lighting = context.lighting?.open === true ? null : context.lighting ?? null;
   return lighting ? darkCovers(fogShows, lighting) : fogShows;
+}
+
+/** Atlas VTT Universal - Project compressed visual lighting, withholding fogged cells. */
+function projectIllumination(
+  lighting: LightingFrame | null,
+  coverage: FogCoverage,
+  mapSize: MapSize,
+): PlayerIllumination | null {
+  const raster = lighting?.illumination;
+
+  if (!raster || lighting?.closed || lighting?.open) {
+    return null;
+  }
+
+  const { cols, rows, cellSize } = raster;
+  if (!Number.isFinite(mapSize.width) || !Number.isFinite(mapSize.height) ||
+      mapSize.width <= 0 || mapSize.height <= 0) return null;
+
+  // Never mutate the host's raster. No extra copy or fog queries on clear maps.
+  const intensity = coverage.hasFog ? raster.intensity.slice() : raster.intensity;
+  if (coverage.hasFog) {
+    for (let row = 0; row < rows; row++) {
+      for (let col = 0; col < cols; col++) {
+        const index = row * cols + col;
+        if (intensity[index] === 0) continue;
+        if (!coverage.reveals({ x: col * cellSize, y: row * cellSize,
+          width: cellSize, height: cellSize }, mapSize)) {
+          intensity[index] = 0;
+        }
+      }
+    }
+  }
+
+  return encodeAdaptiveIllumination({ cols, rows, cellSize, intensity }, ILLUMINATION_BUDGET_BYTES);
 }
 
 export function projectForPlayers(state: ProjectionInput, context: ProjectionContext, memo: ProjectionMemo): PlayerScene {
@@ -142,6 +180,7 @@ export function projectForPlayers(state: ProjectionInput, context: ProjectionCon
     map: projectMap(curtained ? null : state.background, cellSize, context, curtained ? undefined : (objects as { liquids?: unknown } | undefined)?.liquids),
     grid: curtained ? null : projectGrid(state.grid, context.rules),
     tokens,
+    illumination: closed ? null : projectIllumination(lighting, context.coverage, context.mapSize),
     // The darkness goes last, over the GM's fog: what the GM erased stays dark where the lighting hides it.
     fog: lighting ? { ...fog, ...lighting.darkness.fog } : fog,
     texts: closed ? {} : projectTexts(objects?.texts, visible),

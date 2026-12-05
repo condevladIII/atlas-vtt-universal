@@ -12,6 +12,7 @@ import { visibleArea, type ScreenSize, type WorldRect } from './camera';
 import type { CameraController } from './CameraController';
 import { NO_TOKEN_OVERLAY, type ImageLookup, type LayerFrame, type ModelLookup, type OverlayLayer, type PlayerLayer, type TokenOverlay } from './layers/layerTypes';
 import type { ViewSurface } from './ViewSurface';
+import { drawIllumination } from './layers/lightingLayer';
 
 /** Outside the map Atlas's canvas is black. */
 export const VIEW_BACKGROUND = '#000000';
@@ -118,6 +119,19 @@ export class PlayerViewRenderer {
     // A layer that throws must not hide the others, least of all the fog (drawn last): failing
     // open would show players what the GM hides. The camera is set again to drop any unmatched push.
     for (const name of SCENE_LAYER_ORDER) {
+      if (name === 'fog') {
+        try {
+          drawIllumination(surface, scene.illumination);
+        } catch (error) {
+          console.error('[Atlas Universal] Lighting failed:', error);
+          surface.setCamera(
+            scale,
+            width / 2 - view.centerX * scale,
+            height / 2 - view.centerY * scale
+          );
+        }
+      }
+
       try {
         layers[name].draw(surface, frame);
       } catch (error) {
